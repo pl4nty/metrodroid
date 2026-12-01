@@ -53,7 +53,7 @@ abstract class DesfireFile {
                 if (raw.isUnauthorized)
                     return UnauthorizedDesfireFile(fileSettings = null, raw = raw)
                 return when (raw.readCommand) {
-                    DesfireProtocol.READ_DATA -> StandardDesfireFile(null, raw)
+                    DesfireProtocol.READ_DATA, DesfireProtocol.LIGHT_READ_DATA -> StandardDesfireFile(null, raw)
                     DesfireProtocol.GET_VALUE -> ValueDesfireFile(null, raw)
                     // FIXME: Record files heavily rely on settings. Fortunately so far
                     // we didn't need to parse them on cards with locked directory listing

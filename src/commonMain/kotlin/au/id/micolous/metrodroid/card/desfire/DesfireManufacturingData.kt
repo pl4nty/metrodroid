@@ -70,9 +70,11 @@ class DesfireManufacturingData(val data: ImmutableByteArray) {
     private val hwStorageSize get() = data[5].toInt()
     private val hwProtocol get() = data[6].toInt()
 
+    val isLight get() = data.size > 1 && hwVendorID == VENDOR_NXP && hwType == HW_TYPE_LIGHT
+
     private val swVendorID get() = data[7].toInt()
     private val swType get() = data[8].toInt()
-    private val swSubType = data[9].toInt()
+    private val swSubType get() = data[9].toInt()
     private val swMajorVersion get() = data[10].toInt()
     private val swMinorVersion get() = data[11].toInt()
     private val swStorageSize get() = data[12].toInt()
@@ -84,4 +86,9 @@ class DesfireManufacturingData(val data: ImmutableByteArray) {
 
     private val weekProd get() = data[26].toInt()
     private val yearProd get() = data[27].toInt()
+
+    companion object {
+        private const val VENDOR_NXP = 0x04
+        private const val HW_TYPE_LIGHT = 0x08
+    }
 }

@@ -123,6 +123,7 @@ Thanks to those who have [helped to make Metrodroid available in languages other
 | [MRT Jakarta][mrtj]                            | :indonesia: Jakarta, Indonesia                                             | :new:                                   |
 | [Myki][myki]                                   | :australia: Melbourne (and surrounds), VIC, Australia                      | :new: :id: `IOS`                        |
 | [MyWay][myway]                                 | :australia: Australian Capital Territory, Australia                        | :new: :closed_lock_with_key: `MFC`      |
+| [MyWay+][myway]                                | :australia: Australian Capital Territory, Australia                        | :new: :id:                              |
 | [Navigo][navigo]                               | :fr: Paris, France                                                         | :new: `IOS`                             |
 | [NETS FlashPay][nets]                          | :singapore: Singapore                                                      |                                         |
 | [Nol][]                                        | :united_arab_emirates: Dubai, UAE                                          | :new: :id: `IOS`                        |

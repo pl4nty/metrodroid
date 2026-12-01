@@ -24,8 +24,11 @@ package au.id.micolous.metrodroid.card.desfire
 import au.id.micolous.metrodroid.card.*
 import au.id.micolous.metrodroid.card.desfire.files.RawDesfireFile
 import au.id.micolous.metrodroid.card.desfire.settings.DesfireFileSettings
+import au.id.micolous.metrodroid.card.desfire.settings.RecordDesfireFileSettings
 import au.id.micolous.metrodroid.card.desfire.settings.StandardDesfireFileSettings
 import au.id.micolous.metrodroid.card.desfire.settings.ValueDesfireFileSettings
+import au.id.micolous.metrodroid.card.iso7816.ISO7816Protocol
+import au.id.micolous.metrodroid.card.iso7816.ISO7816Exception
 import au.id.micolous.metrodroid.multi.Localizer
 import au.id.micolous.metrodroid.multi.Log
 import au.id.micolous.metrodroid.multi.R
@@ -62,8 +65,15 @@ object DesfireCardReader {
             feedbackInterface.updateStatusText(Localizer.localizeString(R.string.mfd_reading))
             feedbackInterface.updateProgressBar(0, 1)
 
+            val isLight = DesfireManufacturingData(manufData).isLight
+            val readDataCommand = if (isLight) DesfireProtocol.LIGHT_READ_DATA else DesfireProtocol.READ_DATA
+            val readRecordCommand = if (isLight) DesfireProtocol.LIGHT_READ_RECORD else DesfireProtocol.READ_RECORD
+
             var appIds: IntArray
-            try {
+            if (isLight) {
+                appIds = intArrayOf(DesfireProtocol.LIGHT_DF_ID)
+                appListLocked = false
+            } else try {
                 appIds = desfireTag.getAppList()
                 appListLocked = false
             } catch (e: UnauthorizedException) {
@@ -88,8 +98,13 @@ object DesfireCardReader {
             for (appId in appIds) {
                 feedbackInterface.updateProgressBar(progress, maxProgress)
                 try {
-                    desfireTag.selectApp(appId)
+                    if (isLight)
+                        ISO7816Protocol(tech).selectById(appId)
+                    else
+                        desfireTag.selectApp(appId)
                 } catch (e: NotFoundException) {
+                    continue
+                } catch (e: ISO7816Exception) {
                     continue
                 }
                 progress++
@@ -128,14 +143,16 @@ object DesfireCardReader {
                             settingsRaw = null
                         }
                         if (settingsRaw == null) {
-                            files[fileId] = tryAllCommands(desfireTag, fileId)
+                            files[fileId] = tryAllCommands(desfireTag, fileId, readDataCommand, readRecordCommand)
                         } else {
                             files[fileId] = when (DesfireFileSettings.create(settingsRaw)) {
                                 is StandardDesfireFileSettings ->
-                                    RawDesfireFile(settingsRaw, desfireTag.readFile(fileId), readCommand=DesfireProtocol.READ_DATA)
+                                    RawDesfireFile(settingsRaw, desfireTag.readFile(fileId, readDataCommand), readCommand=readDataCommand)
                                 is ValueDesfireFileSettings ->
                                     RawDesfireFile(settingsRaw, desfireTag.getValue(fileId), readCommand=DesfireProtocol.GET_VALUE)
-                                else -> RawDesfireFile(settingsRaw, desfireTag.readRecord(fileId), readCommand=DesfireProtocol.READ_RECORD)
+                                is RecordDesfireFileSettings ->
+                                    RawDesfireFile(settingsRaw, desfireTag.readRecord(fileId, readRecordCommand), readCommand=readRecordCommand)
+                                else -> RawDesfireFile(settingsRaw, null, "Unsupported file type")
                             }
                         }
                     } catch (e: NotFoundException) {
@@ -169,15 +186,16 @@ object DesfireCardReader {
         }
     }
 
-    private fun tryAllCommands(desfireTag: DesfireProtocol, fileId: Int): RawDesfireFile {
-        wrap (DesfireProtocol.READ_DATA) {
-            desfireTag.readFile(fileId)
+    private fun tryAllCommands(desfireTag: DesfireProtocol, fileId: Int,
+                               readDataCommand: Byte, readRecordCommand: Byte): RawDesfireFile {
+        wrap (readDataCommand) {
+            desfireTag.readFile(fileId, readDataCommand)
         }?.let { return it }
         wrap (DesfireProtocol.GET_VALUE) {
             desfireTag.getValue(fileId)
         }?.let { return it }
-        wrap (DesfireProtocol.READ_RECORD) {
-            desfireTag.readRecord(fileId)
+        wrap (readRecordCommand) {
+            desfireTag.readRecord(fileId, readRecordCommand)
         } ?.let { return it }
         return RawDesfireFile(null, null, error="No command worked")
     }
