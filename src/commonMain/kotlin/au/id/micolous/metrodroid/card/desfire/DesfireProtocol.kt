@@ -87,12 +87,12 @@ class DesfireProtocol(private val mTagTech: CardTransceiver) {
     fun getFileSettings(fileNo: Int) =
             sendRequest(GET_FILE_SETTINGS, true, fileNo.toByte())
 
-    fun readFile(fileNo: Int) =
-            sendRequest(READ_DATA, true, fileNo.toByte(),
+    fun readFile(fileNo: Int, command: Byte = READ_DATA) =
+            sendRequest(command, true, fileNo.toByte(),
                 0x0.toByte(), 0x0.toByte(), 0x0.toByte(),
                 0x0.toByte(), 0x0.toByte(), 0x0.toByte())
 
-    fun readRecord(fileNum: Int) = sendRequest(READ_RECORD, true, fileNum.toByte(),
+    fun readRecord(fileNum: Int, command: Byte = READ_RECORD) = sendRequest(command, true, fileNum.toByte(),
                 0x0.toByte(), 0x0.toByte(), 0x0.toByte(),
                 0x0.toByte(), 0x0.toByte(), 0x0.toByte())
 
@@ -177,6 +177,11 @@ class DesfireProtocol(private val mTagTech: CardTransceiver) {
         internal const val SELECT_APPLICATION = 0x5A.toByte()
         const val READ_DATA = 0xBD.toByte()
         internal const val READ_RECORD = 0xBB.toByte()
+        // MIFARE DESFire Light has a single application, selected by its ISO file ID
+        const val LIGHT_DF_ID = 0xdf01
+        // MIFARE DESFire Light only implements the ISO-chaining variants of these
+        const val LIGHT_READ_DATA = 0xAD.toByte()
+        internal const val LIGHT_READ_RECORD = 0xAB.toByte()
         internal const val GET_VALUE = 0x6C.toByte()
         internal const val GET_FILES = 0x6F.toByte()
         internal const val GET_FILE_SETTINGS = 0xF5.toByte()

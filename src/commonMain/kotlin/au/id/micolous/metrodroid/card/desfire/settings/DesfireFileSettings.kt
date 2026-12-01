@@ -38,7 +38,7 @@ interface DesfireFileSettings {
             STANDARD_DATA_FILE, BACKUP_DATA_FILE -> StandardDesfireFileSettings(data)
             LINEAR_RECORD_FILE, CYCLIC_RECORD_FILE -> RecordDesfireFileSettings(data)
             VALUE_FILE -> ValueDesfireFileSettings(data)
-            else -> throw Exception("Unknown file type: " + data[0].toInt().toString(16))
+            else -> UnsupportedDesfireFileSettings(data)
         }
     }
 }

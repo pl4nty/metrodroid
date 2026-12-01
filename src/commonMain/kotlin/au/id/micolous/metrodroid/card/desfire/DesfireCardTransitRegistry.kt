@@ -36,6 +36,7 @@ object DesfireCardTransitRegistry {
             HoloTransitData.Companion.HoloTransitFactory,
             NorticDesfireTransitData.FACTORY,
             PrestoTransitData.FACTORY,
+            MyWayPlusTransitData.FACTORY,
             BlankDesfireTransitFactory,
             UnauthorizedDesfireTransitData.FACTORY)
 }
