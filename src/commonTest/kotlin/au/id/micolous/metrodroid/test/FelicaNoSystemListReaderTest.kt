@@ -99,7 +99,7 @@ class FelicaNoSystemListReaderTest {
 
         val system = assertNotNull(card.getSystem(SYSTEMCODE_SUICA))
         assertEquals(setOf(SERVICE_SUICA_ID, SERVICE_SUICA_HISTORY), system.services.keys)
-        assertEquals(2, system.getService(SERVICE_SUICA_HISTORY)?.blocks?.size)
+        assertEquals(2, system.getService(SERVICE_SUICA_HISTORY)?.blocksMap?.size)
         // Guessed services that returned nothing are not recorded.
         assertNull(system.getService(SERVICE_SUICA_INOUT))
         assertEquals(false, card.isPartialRead)
