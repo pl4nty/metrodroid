@@ -501,7 +501,7 @@ class FelicaProtocol(val tag: FelicaTransceiver,
 
     companion object {
         const val TAG = "FelicaProtocol"
-        const val ENABLE_TRACING = false
+        const val ENABLE_TRACING = true
 
         /**
          * Calculates the IDm for a given system number.
