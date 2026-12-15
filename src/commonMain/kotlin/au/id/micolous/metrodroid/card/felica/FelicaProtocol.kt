@@ -202,13 +202,14 @@ class FelicaProtocol(val tag: FelicaTransceiver,
      * happens if there is some other system on the card that we don't know how to poll for.
      *
      * @param systemCodes An array of systemCodes to Poll for.
+     * @param maxTries Maximum tries to scan for each system code, must be at least 1.
      */
-    fun pollForSystemCodes(systemCodes: IntArray): IntArray {
+    fun pollForSystemCodes(systemCodes: IntArray, maxTries: Int = 3): IntArray {
         val r = mutableMapOf<Int, Int>()
 
         for (systemCode in systemCodes) {
             try {
-                val id = pollForSystemCode(systemCode)
+                val id = pollForSystemCode(systemCode, maxTries)
                 if (id != null) {
                     r[id] = systemCode
                 }

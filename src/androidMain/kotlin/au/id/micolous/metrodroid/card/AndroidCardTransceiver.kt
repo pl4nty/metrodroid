@@ -22,6 +22,7 @@ import android.nfc.Tag
 import android.nfc.TagLostException
 import android.nfc.tech.*
 import au.id.micolous.metrodroid.card.felica.FelicaTransceiver
+import au.id.micolous.metrodroid.multi.Log
 import au.id.micolous.metrodroid.util.ImmutableByteArray
 import au.id.micolous.metrodroid.util.getErrorMessage
 import au.id.micolous.metrodroid.util.toImmutable
@@ -92,6 +93,25 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
     override fun postConnect() {
         this.defaultSystemCode = protocol?.systemCode?.toImmutable()?.byteArrayToInt()
         this.pmm = protocol?.manufacturer?.toImmutable()
+
+        // Newer FeliCa chips can take much longer to answer some commands than older chips
+        // (a 2026 ICOCA, IC type 0x4D, gives a maximum of 58 ms for Request System Code in its
+        // PMm). Make sure the platform's transceive timeout is not shorter than that.
+        protocol?.let { prot ->
+            try {
+                if (prot.timeout < MIN_TIMEOUT_MS) {
+                    prot.timeout = MIN_TIMEOUT_MS
+                }
+            } catch (e: Exception) {
+                // Not all devices let us change the timeout.
+                Log.d(TAG, "Couldn't set NfcF timeout", e)
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "AndroidFelicaTransceiver"
+        private const val MIN_TIMEOUT_MS = 500
     }
 
     override fun transceive(data: ImmutableByteArray): ImmutableByteArray = wrapAndroidExceptions {

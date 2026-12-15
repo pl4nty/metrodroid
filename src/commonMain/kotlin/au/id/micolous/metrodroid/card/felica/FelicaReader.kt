@@ -25,12 +25,18 @@
 package au.id.micolous.metrodroid.card.felica
 
 import au.id.micolous.metrodroid.card.CardLostException
+import au.id.micolous.metrodroid.card.CardTransceiveException
 import au.id.micolous.metrodroid.card.TagReaderFeedbackInterface
 import au.id.micolous.metrodroid.multi.Localizer
 import au.id.micolous.metrodroid.multi.Log
 import au.id.micolous.metrodroid.multi.R
 import au.id.micolous.metrodroid.transit.CardInfo
 import au.id.micolous.metrodroid.transit.octopus.OctopusTransitData
+import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_ADMISSION
+import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_HISTORY
+import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_ID
+import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_INOUT
+import au.id.micolous.metrodroid.transit.suica.SYSTEMCODE_SUICA
 import au.id.micolous.metrodroid.util.ImmutableByteArray
 import au.id.micolous.metrodroid.util.hexString
 
@@ -47,6 +53,29 @@ object FelicaReader {
     private val DEEP_SYSTEM_CODES = intArrayOf(
             OctopusTransitData.SYSTEMCODE_OCTOPUS,
             OctopusTransitData.SYSTEMCODE_SZT)
+
+    /**
+     * Well-known system codes to Poll for when a card does not answer Request System Code.
+     *
+     * Some newer FeliCa Standard cards (seen on a 2026 ICOCA, IC type 0x4D) give no system code
+     * list, but they still answer Polling for their system codes. The card's default system code
+     * (from the first Polling done by the OS) is tried first.
+     */
+    private val WELL_KNOWN_SYSTEM_CODES = intArrayOf(
+            SYSTEMCODE_SUICA,
+            FelicaConsts.SYSTEMCODE_COMMON)
+
+    /**
+     * Service codes to try reading when a card does not answer Search Service Code.
+     *
+     * These are all readable without encryption.
+     */
+    private val WELL_KNOWN_SERVICE_CODES = mapOf(
+            SYSTEMCODE_SUICA to intArrayOf(
+                    SERVICE_SUICA_ID,
+                    SERVICE_SUICA_HISTORY,
+                    SERVICE_SUICA_INOUT,
+                    SERVICE_SUICA_ADMISSION))
 
     /**
      * Felica has well-known system IDs.  If those system IDs are sufficient to detect
@@ -87,6 +116,9 @@ object FelicaReader {
             FelicaCard {
         var magic = false
         var liteMagic = false
+        // Set when system codes were found by Polling for well-known codes, rather than by
+        // Request System Code.
+        var pollMagic = false
         var partialRead = false
 
         val fp = FelicaProtocol(tag, tag.uid!!)
@@ -104,7 +136,10 @@ object FelicaReader {
             var codes = try {
                 fp.getSystemCodeList().toList()
             } catch (e: CardLostException) {
-                Log.d(TAG, "requestSpecificationVersion: Swallowing CardLostException")
+                Log.d(TAG, "getSystemCodeList: Swallowing CardLostException", e)
+                null
+            } catch (e: CardTransceiveException) {
+                Log.d(TAG, "getSystemCodeList: Swallowing CardTransceiveException", e)
                 null
             }
 
@@ -116,16 +151,34 @@ object FelicaReader {
                     codes = listOf(FelicaConsts.SYSTEMCODE_FELICA_LITE)
                     liteMagic = true
                 } else {
-                    // Don't do these on lite as it may respond to any code
-                    Log.d(TAG, "Polling for DEEP_SYSTEM_CODES...")
-                    codes = fp.pollForSystemCodes(DEEP_SYSTEM_CODES).toMutableList()
+                    // Don't do these on lite as it may respond to any code.
+                    // Octopus and SZT need their own magic, so leave them to DEEP_SYSTEM_CODES.
+                    val wellKnownCodes = (listOf(fp.defaultSystemCode) +
+                            WELL_KNOWN_SYSTEM_CODES.toList())
+                            .filter {
+                                it != 0 && it != FelicaConsts.SYSTEMCODE_ANY &&
+                                        it !in DEEP_SYSTEM_CODES
+                            }
+                            .distinct().toIntArray()
+                    Log.d(TAG, "Polling for well-known system codes: " +
+                            wellKnownCodes.joinToString(transform = Int::hexString))
+                    codes = fp.pollForSystemCodes(wellKnownCodes, maxTries = 1).toList()
 
                     if (codes.isNotEmpty()) {
-                        Log.d(TAG, "Got a DEEP_SYSTEM_CODE!")
-                        magic = true
+                        Log.d(TAG, "Found system codes by Polling: " +
+                                codes.joinToString(transform = Int::hexString))
+                        pollMagic = true
                     } else {
-                        Log.w(TAG, "Card does not respond to getSystemCodeList, and no " +
-                                "DEEP_SYSTEM_CODE found! Reading will fail.")
+                        Log.d(TAG, "Polling for DEEP_SYSTEM_CODES...")
+                        codes = fp.pollForSystemCodes(DEEP_SYSTEM_CODES).toMutableList()
+
+                        if (codes.isNotEmpty()) {
+                            Log.d(TAG, "Got a DEEP_SYSTEM_CODE!")
+                            magic = true
+                        } else {
+                            Log.w(TAG, "Card does not respond to getSystemCodeList, and no " +
+                                    "DEEP_SYSTEM_CODE found! Reading will fail.")
+                        }
                     }
                 }
             }
@@ -178,9 +231,42 @@ object FelicaReader {
                     else -> null
                 }
 
+                // Services that we guessed, rather than the card listing them. These are only kept
+                // if the card returns some data for them.
+                var guessedServices = false
+
                 if (serviceCodes == null) {
+                    if (pollMagic) {
+                        // Select the system, in case the card needs this before other commands.
+                        try {
+                            fp.pollForSystemCode(systemCode, maxTries = 1)
+                        } catch (e: CardLostException) {
+                            Log.d(TAG, "- No response to Polling for ${systemCode.hexString}", e)
+                        }
+                    }
+
                     Log.d(TAG, "- Requesting service codes for ${systemCode.hexString}...")
-                    serviceCodes = fp.getServiceCodeList(systemNumber)
+                    serviceCodes = try {
+                        fp.getServiceCodeList(systemNumber)
+                    } catch (e: CardLostException) {
+                        // Only swallow this when Request System Code also failed: otherwise keep
+                        // the old behaviour of treating this as a lost tag.
+                        if (!pollMagic) throw e
+                        Log.d(TAG, "- getServiceCodeList: Swallowing CardLostException", e)
+                        intArrayOf()
+                    } catch (e: CardTransceiveException) {
+                        if (!pollMagic) throw e
+                        Log.d(TAG, "- getServiceCodeList: Swallowing CardTransceiveException", e)
+                        intArrayOf()
+                    }
+
+                    val wellKnownServices = WELL_KNOWN_SERVICE_CODES[systemCode]
+                    if (serviceCodes.isEmpty() && wellKnownServices != null) {
+                        Log.d(TAG, "- No service codes listed, trying well-known service " +
+                                "codes for ${systemCode.hexString}")
+                        serviceCodes = wellKnownServices
+                        guessedServices = true
+                    }
                 } else {
                     // Using magic!
                     Log.d(TAG, "- Polling for system code ${systemCode.hexString}...")
@@ -243,7 +329,8 @@ object FelicaReader {
 
                     Log.d(TAG, "- Service code ${serviceCode.hexString} has ${blocks.size} blocks")
 
-                    services[serviceCode] = FelicaService(blocksMap=blocks)
+                    if (!guessedServices || blocks.isNotEmpty())
+                        services[serviceCode] = FelicaService(blocksMap=blocks)
 
                     if (partialRead)
                         break
