@@ -98,9 +98,8 @@ class MainActivity : MetrodroidActivity() {
         extras.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1000)
         mNfcAdapter?.enableReaderMode(this, { tag ->
             val i = Intent(this, ReadingTagActivity::class.java)
-            i.action = NfcAdapter.ACTION_TECH_DISCOVERED
-            i.putExtra(NfcAdapter.EXTRA_TAG, tag)
-            i.putExtra(NfcAdapter.EXTRA_ID, tag.id)
+            // No tag: this activity's reader mode stops when it pauses, which drops the card.
+            // ReadingTagActivity turns reader mode on again and gets the card itself.
             i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_NO_HISTORY)
             startActivity(i)

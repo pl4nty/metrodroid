@@ -127,10 +127,37 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
         resolveIntent(intent)
     }
 
+    // Test build: reader mode lives in this activity, so the card stays connected while it is
+    // read. MainActivity starts us without a tag, and the tag arrives in onTagDiscovered.
+    private var started = false
+
+    override fun onResume() {
+        super.onResume()
+        // Already reading a tag from the intent: turning on reader mode now would drop it.
+        if (started) return
+        val extras = Bundle()
+        extras.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1000)
+        NfcAdapter.getDefaultAdapter(this)?.enableReaderMode(this, { tag ->
+            runOnUiThread { readTag(tag, tag.id) }
+        }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
+                NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
+                NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, extras)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this)
+    }
+
     private fun resolveIntent(intent: Intent) {
+        val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG) ?: return
+        val tagId = intent.getByteArrayExtra(NfcAdapter.EXTRA_ID) ?: tag.id
+        readTag(tag, tagId)
+    }
+
+    private fun readTag(tag: Tag, tagId: ByteArray) {
+        if (started) return
         try {
-            val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG)!!
-            val tagId = intent.getByteArrayExtra(NfcAdapter.EXTRA_ID)!!
 
             val prefs = PreferenceManager.getDefaultSharedPreferences(this)
             val lastReadId = prefs.getString(Preferences.PREF_LAST_READ_ID, "")
@@ -144,6 +171,7 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
                 return
             }
 
+            started = true
             ReadingTagTask.doRead(this, tag)
         } catch (ex: Exception) {
             Utils.showErrorAndFinish(this, ex)
