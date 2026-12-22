@@ -8,12 +8,12 @@
     <application>
         <provider
             android:name="au.id.micolous.metrodroid.provider.CardProvider"
-            android:authorities="au.id.micolous.metrodroid.dev.cardprovider"
+            android:authorities="${applicationId}.cardprovider"
             android:exported="false"
             tools:replace="android:authorities"/>
         <provider
             android:name="au.id.micolous.metrodroid.provider.CardKeyProvider"
-            android:authorities="au.id.micolous.metrodroid.dev.keyprovider"
+            android:authorities="${applicationId}.keyprovider"
             android:exported="false"
             tools:replace="android:authorities"/>
     </application>
