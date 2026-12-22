@@ -99,9 +99,14 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
         // PMm). Make sure the platform's transceive timeout is not shorter than that.
         protocol?.let { prot ->
             try {
+                au.id.micolous.metrodroid.card.felica.FelicaTrace.clear()
+                val before = prot.timeout
                 if (prot.timeout < MIN_TIMEOUT_MS) {
                     prot.timeout = MIN_TIMEOUT_MS
                 }
+                au.id.micolous.metrodroid.card.felica.FelicaTrace.add(
+                    "== NfcF timeout before=$before after=${prot.timeout} " +
+                    "maxTransceive=${prot.maxTransceiveLength} sc=${defaultSystemCode}")
             } catch (e: Exception) {
                 // Not all devices let us change the timeout.
                 Log.d(TAG, "Couldn't set NfcF timeout", e)

@@ -48,7 +48,9 @@ data class FelicaCard(
         @XMLListIdx("code")
         val systems: Map<Int, FelicaSystem>,
         val specificationVersion: ImmutableByteArray? = null,
-        override val isPartialRead: Boolean = false) : CardProtocol() {
+        override val isPartialRead: Boolean = false,
+        // Test-build only: timed command trace, see FelicaTrace.
+        val trace: List<String>? = null) : CardProtocol() {
 
     /**
      * Gets the Manufacturer Code of the card (part of IDm).  This is a 16 bit value.

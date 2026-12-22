@@ -130,6 +130,7 @@ object FelicaReader {
         var partialRead = false
 
         val fp = FelicaProtocol(tag, tag.uid!!)
+        FelicaTrace.add("== dumpTag idm=${tag.uid?.toHexString()} default=${fp.defaultSystemCode.hexString}")
 
         Log.d(TAG, "Default system code: ${fp.defaultSystemCode.hexString}")
         val pmm = fp.pmm
@@ -145,6 +146,7 @@ object FelicaReader {
                 fp.getSystemCodeList().toList()
             } catch (e: CardLostException) {
                 Log.d(TAG, "getSystemCodeList: Swallowing CardLostException", e)
+                FelicaTrace.add("== getSystemCodeList failed: ${e.message}")
                 null
             } catch (e: CardTransceiveException) {
                 Log.d(TAG, "getSystemCodeList: Swallowing CardTransceiveException", e)
@@ -379,6 +381,7 @@ object FelicaReader {
             }
         } catch (e: CardLostException) {
             Log.w(TAG, "Tag was lost! Returning a partial read.")
+            FelicaTrace.add("== outer CardLostException: ${e.message}")
             partialRead = true
         }
 
@@ -386,6 +389,9 @@ object FelicaReader {
             Log.w(TAG, "Could not detect any systems on the card!")
         }
 
-        return FelicaCard(pmm, systems, specificationVersion, isPartialRead = partialRead)
+        FelicaTrace.add("== codes path: magic=$magic liteMagic=$liteMagic pollMagic=$pollMagic " +
+                "partialRead=$partialRead systems=${systems.keys.joinToString(transform = Int::hexString)}")
+        return FelicaCard(pmm, systems, specificationVersion, isPartialRead = partialRead,
+                trace = FelicaTrace.snapshot())
     }
 }
