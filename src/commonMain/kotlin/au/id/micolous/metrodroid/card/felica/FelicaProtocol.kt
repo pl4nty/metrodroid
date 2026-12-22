@@ -126,7 +126,17 @@ class FelicaProtocol(val tag: FelicaTransceiver,
             Log.d(TAG, ">>> ${sendBuffer.toHexString()}")
         }
 
-        val recvBuffer = tag.transceive(sendBuffer)
+        val start = kotlin.time.TimeSource.Monotonic.markNow()
+        FelicaTrace.add(">> ${sendBuffer.toHexString()}")
+        val recvBuffer = try {
+            tag.transceive(sendBuffer)
+        } catch (e: Exception) {
+            FelicaTrace.add("!! ${e::class.simpleName}: ${e.message} " +
+                    "(${start.elapsedNow().inWholeMilliseconds} ms)")
+            throw e
+        }
+        FelicaTrace.add("<< ${recvBuffer.toHexString()} " +
+                "(${start.elapsedNow().inWholeMilliseconds} ms)")
 
         @Suppress("ConstantConditionIf")
         if (ENABLE_TRACING) {

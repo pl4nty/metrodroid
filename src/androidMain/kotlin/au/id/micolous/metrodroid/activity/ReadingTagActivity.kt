@@ -164,15 +164,14 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
      */
     @RequiresApi(Build.VERSION_CODES.KITKAT)
     private fun enableReaderMode() {
-        val extras = Bundle()
-        extras.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1000)
+        // DIAG: default presence check, as other readers use.
+        val extras: Bundle? = null
         NfcAdapter.getDefaultAdapter(this)?.enableReaderMode(this, { tag ->
             if (started)
                 TagRediscovery.offer(tag)
             else
                 runOnUiThread { readTag(tag, tag.id) }
-        }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
-                NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
+        }, NfcAdapter.FLAG_READER_NFC_F or // DIAG: FeliCa only, as other readers use
                 NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or
                 NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, extras)
     }

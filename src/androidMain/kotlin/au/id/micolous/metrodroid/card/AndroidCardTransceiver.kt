@@ -109,7 +109,12 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
             } catch (e: CardLostException) {
                 // If reader mode finds the same card again, reconnect and retry the command.
                 if (tries++ >= MAX_TRIES || reconnects++ >= MAX_RECONNECTS) throw e
-                tag = TagRediscovery.await(tag.id) ?: throw e
+                val t0 = au.id.micolous.metrodroid.card.felica.FelicaTrace.now()
+                tag = TagRediscovery.await(tag.id) ?: run {
+                    au.id.micolous.metrodroid.card.felica.FelicaTrace.add("== reconnect ${reconnects}: not found after ${au.id.micolous.metrodroid.card.felica.FelicaTrace.now() - t0} ms")
+                    throw e
+                }
+                au.id.micolous.metrodroid.card.felica.FelicaTrace.add("== reconnect ${reconnects}: found after ${au.id.micolous.metrodroid.card.felica.FelicaTrace.now() - t0} ms")
                 connect()
             }
         }

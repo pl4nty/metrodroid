@@ -45,7 +45,7 @@ object FelicaReader {
      * Blocks to read per Read Without Encryption command on Japan IC cards. Fewer commands make
      * reads much faster and more reliable on cards that sometimes drop a command.
      */
-    private const val SUICA_READ_BATCH = 8
+    private const val SUICA_READ_BATCH = 4
 
     /**
      * Octopus (so probably also 1st generation SZT cards) have a special knocking sequence to
@@ -99,6 +99,8 @@ object FelicaReader {
         var partialRead = false
 
         val fp = FelicaProtocol(tag, tag.uid!!)
+        FelicaTrace.clear()
+        FelicaTrace.add("== dumpTag idm=${tag.uid?.toHexString()} default=${fp.defaultSystemCode.hexString}")
 
         Log.d(TAG, "Default system code: ${fp.defaultSystemCode.hexString}")
         val pmm = fp.pmm
@@ -109,11 +111,24 @@ object FelicaReader {
         feedbackInterface.updateProgressBar(actionsDone, totalActions)
         var specificationVersion: ImmutableByteArray? = null
 
+        // DIAG: poll the Japan IC system first, as other readers do.
+        if (fp.defaultSystemCode == SYSTEMCODE_SUICA) {
+            try {
+                fp.pollForSystemCode(SYSTEMCODE_SUICA, 1)
+            } catch (e: Exception) {
+                FelicaTrace.add("== poll 0003 failed: ${e.message}")
+            }
+        }
+
         try {
             var codes = try {
                 fp.getSystemCodeList().toList()
             } catch (e: CardLostException) {
-                Log.d(TAG, "requestSpecificationVersion: Swallowing CardLostException")
+                Log.d(TAG, "getSystemCodeList: Swallowing CardLostException", e)
+                FelicaTrace.add("== getSystemCodeList failed: ${e.message}")
+                null
+            } catch (e: CardTransceiveException) {
+                Log.d(TAG, "getSystemCodeList: Swallowing CardTransceiveException", e)
                 null
             }
 
@@ -289,6 +304,7 @@ object FelicaReader {
             }
         } catch (e: CardLostException) {
             Log.w(TAG, "Tag was lost! Returning a partial read.")
+            FelicaTrace.add("== outer CardLostException: ${e.message}")
             partialRead = true
         }
 
@@ -296,6 +312,9 @@ object FelicaReader {
             Log.w(TAG, "Could not detect any systems on the card!")
         }
 
-        return FelicaCard(pmm, systems, specificationVersion, isPartialRead = partialRead)
+        FelicaTrace.add("== codes path: magic=$magic liteMagic=$liteMagic " +
+                "partialRead=$partialRead systems=${systems.keys.joinToString(transform = Int::hexString)}")
+        return FelicaCard(pmm, systems, specificationVersion, isPartialRead = partialRead,
+                trace = FelicaTrace.snapshot())
     }
 }
