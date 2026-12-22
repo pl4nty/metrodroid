@@ -24,6 +24,8 @@ import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_HISTORY
 import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_ID
 import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_INOUT
 import au.id.micolous.metrodroid.transit.suica.SYSTEMCODE_SUICA
+import au.id.micolous.metrodroid.transit.suica.SuicaUtil
+import au.id.micolous.metrodroid.multi.R
 import au.id.micolous.metrodroid.util.ImmutableByteArray
 import kotlin.experimental.or
 import kotlin.test.Test
@@ -32,15 +34,21 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
- * A FeliCa Standard card that answers Polling and Read Without Encryption, but not Request
- * System Code, Search Service Code or Request Specification Version.
+ * A FeliCa Standard card that answers Polling and Read Without Encryption, and optionally
+ * Request System Code, Search Service Code and Request Service.
  *
  * Modelled on a 2026 ICOCA (IC type 0x4D) that Metrodroid read as having no systems.
+ *
+ * @param blocks Readable services and their blocks.
+ * @param lockedServices Services that exist but need authentication.
  */
 class VirtualFelicaNoSystemList(
     private val systemCode: Int,
     private val blocks: Map<Int, List<ImmutableByteArray>>,
-    private val answersSearchServiceCode: Boolean = false) : FelicaTransceiver {
+    private val answersSearchServiceCode: Boolean = false,
+    private val answersSystemCodeList: Boolean = false,
+    private val answersRequestService: Boolean = false,
+    private val lockedServices: Set<Int> = emptySet()) : FelicaTransceiver {
     override val uid = ImmutableByteArray.fromHex("010101123725a716")
     override val pmm = ImmutableByteArray.fromHex("014d44c28457c2ff")
     override val defaultSystemCode: Int get() = systemCode
@@ -79,7 +87,28 @@ class VirtualFelicaNoSystemList(
                 ImmutableByteArray.ofB(12, FelicaConsts.COMMAND_SEARCH_SERVICECODE or 1) +
                     uid + ImmutableByteArray.ofB(code and 0xff, code shr 8)
             }
-            // Request System Code, Request Specification Version and anything else: no reply.
+            FelicaConsts.COMMAND_REQUEST_SYSTEMCODE -> {
+                if (!answersSystemCodeList)
+                    throw CardLostException("No response to request system code")
+                ImmutableByteArray.ofB(13, FelicaConsts.COMMAND_REQUEST_SYSTEMCODE or 1) +
+                    uid + ImmutableByteArray.ofB(1, systemCode shr 8, systemCode and 0xff)
+            }
+            FelicaConsts.COMMAND_REQUEST_SERVICE -> {
+                if (!answersRequestService)
+                    throw CardLostException("No response to request service")
+                val count = args[0].toInt() and 0xff
+                assertEquals(1 + count * 2, args.size)
+                val keyVersions = (0 until count).map {
+                    val code = args.byteArrayToIntReversed(1 + it * 2, 2)
+                    if (code in blocks || code in lockedServices)
+                        ImmutableByteArray.ofB(0, 0)
+                    else
+                        ImmutableByteArray.ofB(0xff, 0xff)
+                }.reduce { a, b -> a + b }
+                ImmutableByteArray.ofB(11 + count * 2, FelicaConsts.COMMAND_REQUEST_SERVICE or 1) +
+                    uid + ImmutableByteArray.ofB(count) + keyVersions
+            }
+            // Request Specification Version and anything else: no reply.
             else -> throw CardLostException("No response to command $command")
         }
     }
@@ -116,12 +145,43 @@ class FelicaNoSystemListReaderTest {
     }
 
     @Test
-    fun testUnknownSystemStillEmpty() {
-        // A card that only answers Polling for a system code we don't know is unchanged: we can
-        // find the system, but have no services to read.
+    fun testUnknownSystemIsPartialRead() {
+        // A card that only answers Polling for a system code we don't know: we can find the
+        // system, but have no services to read, so this is a partial read as before.
         val card = FelicaReader.dumpTag(
             VirtualFelicaNoSystemList(0x1234, emptyMap()), MockFeedbackInterface())
-        assertEquals(setOf(0x1234), card.systems.keys)
-        assertEquals(0, card.getSystem(0x1234)?.services?.size)
+        assertEquals(emptySet(), card.systems.keys)
+        assertEquals(true, card.isPartialRead)
+    }
+
+    @Test
+    fun testFindsServicesWithRequestService() {
+        // Answers Request System Code but not Search Service Code, like the 2026 ICOCA with a
+        // longer NFC timeout. Request Service finds the locked ICOCA-only services, so the card
+        // is still named correctly.
+        val card = FelicaReader.dumpTag(
+            VirtualFelicaNoSystemList(SYSTEMCODE_SUICA, suicaBlocks,
+                answersSystemCodeList = true, answersRequestService = true,
+                lockedServices = setOf(0x1a48, 0x1a88)),
+            MockFeedbackInterface())
+
+        val system = assertNotNull(card.getSystem(SYSTEMCODE_SUICA))
+        assertEquals(setOf(SERVICE_SUICA_ID, SERVICE_SUICA_HISTORY, 0x1a48, 0x1a88),
+            system.services.keys)
+        assertEquals(true, system.getService(0x1a48)?.skipped)
+        assertEquals(2, system.getService(SERVICE_SUICA_HISTORY)?.blocksMap?.size)
+        assertEquals(false, card.isPartialRead)
+        assertEquals(R.string.card_name_icoca,
+            SuicaUtil.getCardName(system.services.keys))
+    }
+
+    @Test
+    fun testSystemListButNoServiceSearchOrRequestService() {
+        val card = FelicaReader.dumpTag(
+            VirtualFelicaNoSystemList(SYSTEMCODE_SUICA, suicaBlocks, answersSystemCodeList = true),
+            MockFeedbackInterface())
+
+        val system = assertNotNull(card.getSystem(SYSTEMCODE_SUICA))
+        assertEquals(setOf(SERVICE_SUICA_ID, SERVICE_SUICA_HISTORY), system.services.keys)
     }
 }
