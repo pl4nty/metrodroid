@@ -34,6 +34,9 @@ fun <T>wrapAndroidExceptions(f: () -> T): T {
         return f()
     } catch (e: TagLostException) {
         throw CardLostException(getErrorMessage(e), e)
+    } catch (e: SecurityException) {
+        // Android throws this when the card was discovered again ("Tag ... is out of date").
+        throw CardLostException(getErrorMessage(e), e)
     } catch (e: IOException) {
         throw CardTransceiveException(getErrorMessage(e), e)
     }
@@ -72,7 +75,8 @@ abstract class AndroidCardTransceiver<T: TagTechnology>
             if (prot?.isConnected == true) {
                 prot.close()
             }
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // IOException, or SecurityException if the tag is out of date.
         }
     }
 
