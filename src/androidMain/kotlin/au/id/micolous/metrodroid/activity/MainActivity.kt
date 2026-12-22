@@ -92,7 +92,21 @@ class MainActivity : MetrodroidActivity() {
         super.onResume()
 
         updateObfuscationNotice(mNfcAdapter != null)
-        mNfcAdapter?.enableForegroundDispatch(this, mPendingIntent, null, mTechLists)
+        // Test build: use reader mode and skip the platform's NDEF check, like other Japan IC
+        // readers do, in case the NDEF check upsets newer FeliCa chips.
+        val extras = Bundle()
+        extras.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1000)
+        mNfcAdapter?.enableReaderMode(this, { tag ->
+            val i = Intent(this, ReadingTagActivity::class.java)
+            i.action = NfcAdapter.ACTION_TECH_DISCOVERED
+            i.putExtra(NfcAdapter.EXTRA_TAG, tag)
+            i.putExtra(NfcAdapter.EXTRA_ID, tag.id)
+            i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_NO_HISTORY)
+            startActivity(i)
+        }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
+                NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
+                NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, extras)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -128,7 +142,7 @@ class MainActivity : MetrodroidActivity() {
 
     override fun onPause() {
         super.onPause()
-        mNfcAdapter?.disableForegroundDispatch(this)
+        mNfcAdapter?.disableReaderMode(this)
     }
 
     @Suppress("UNUSED_PARAMETER")
