@@ -496,8 +496,9 @@ class FelicaProtocol(val tag: FelicaTransceiver,
         }
 
         // Process the response data
-        return resp.sliceArray(12 until resp.size).chunked(16).withIndex().associate {
-            Pair(blockNumbers[it.index], it.value)
+        // Not ImmutableByteArray.chunked, which calls itself forever.
+        return blockNumbers.withIndex().associate { (i, block) ->
+            Pair(block, resp.sliceOffLen(12 + i * 16, 16))
         }
     }
 
