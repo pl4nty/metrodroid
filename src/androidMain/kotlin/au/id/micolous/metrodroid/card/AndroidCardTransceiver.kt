@@ -33,13 +33,16 @@ fun <T>wrapAndroidExceptions(f: () -> T): T {
         return f()
     } catch (e: TagLostException) {
         throw CardLostException(getErrorMessage(e), e)
+    } catch (e: SecurityException) {
+        // "Tag ... is out of date": the card was found again since we connected.
+        throw CardLostException(getErrorMessage(e), e)
     } catch (e: IOException) {
         throw CardTransceiveException(getErrorMessage(e), e)
     }
 }
 
 abstract class AndroidCardTransceiver<T: TagTechnology>
-    (protected val tag: Tag, private val opener: (Tag) -> T?): CardTransceiver, Closeable {
+    (protected var tag: Tag, private val opener: (Tag) -> T?): CardTransceiver, Closeable {
     final override var uid: ImmutableByteArray? = null
         private set
 
@@ -71,7 +74,8 @@ abstract class AndroidCardTransceiver<T: TagTechnology>
             if (prot?.isConnected == true) {
                 prot.close()
             }
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // IOException, or SecurityException if the tag is out of date.
         }
     }
 
@@ -94,9 +98,27 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
         this.pmm = protocol?.manufacturer?.toImmutable()
     }
 
-    override fun transceive(data: ImmutableByteArray): ImmutableByteArray = wrapAndroidExceptions {
-        protocol!!.transceive(data.dataCopy)
-    }.toImmutable()
+    private var reconnects = 0
+
+    override fun transceive(data: ImmutableByteArray): ImmutableByteArray {
+        var tries = 0
+        while (true) {
+            try {
+                val prot = protocol ?: throw CardLostException("Not connected")
+                return wrapAndroidExceptions { prot.transceive(data.dataCopy) }.toImmutable()
+            } catch (e: CardLostException) {
+                // If reader mode finds the same card again, reconnect and retry the command.
+                if (tries++ >= MAX_TRIES || reconnects++ >= MAX_RECONNECTS) throw e
+                tag = TagRediscovery.await(tag.id) ?: throw e
+                connect()
+            }
+        }
+    }
+
+    companion object {
+        private const val MAX_TRIES = 8
+        private const val MAX_RECONNECTS = 60
+    }
 }
 
 /**

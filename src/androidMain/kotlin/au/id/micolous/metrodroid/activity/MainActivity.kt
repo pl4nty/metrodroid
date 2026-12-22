@@ -92,7 +92,19 @@ class MainActivity : MetrodroidActivity() {
         super.onResume()
 
         updateObfuscationNotice(mNfcAdapter != null)
-        mNfcAdapter?.enableForegroundDispatch(this, mPendingIntent, null, mTechLists)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            // Reader mode skips Android's NDEF check, which some newer FeliCa cards don't
+            // survive. ReadingTagActivity finds the card again itself.
+            mNfcAdapter?.enableReaderMode(this, {
+                startActivity(Intent(this, ReadingTagActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_NO_HISTORY))
+            }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
+                    NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
+                    NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null)
+        } else {
+            mNfcAdapter?.enableForegroundDispatch(this, mPendingIntent, null, mTechLists)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -128,7 +140,10 @@ class MainActivity : MetrodroidActivity() {
 
     override fun onPause() {
         super.onPause()
-        mNfcAdapter?.disableForegroundDispatch(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT)
+            mNfcAdapter?.disableReaderMode(this)
+        else
+            mNfcAdapter?.disableForegroundDispatch(this)
     }
 
     @Suppress("UNUSED_PARAMETER")

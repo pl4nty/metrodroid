@@ -25,18 +25,27 @@
 package au.id.micolous.metrodroid.card.felica
 
 import au.id.micolous.metrodroid.card.CardLostException
+import au.id.micolous.metrodroid.card.CardTransceiveException
 import au.id.micolous.metrodroid.card.TagReaderFeedbackInterface
 import au.id.micolous.metrodroid.multi.Localizer
 import au.id.micolous.metrodroid.multi.Log
 import au.id.micolous.metrodroid.multi.R
 import au.id.micolous.metrodroid.transit.CardInfo
 import au.id.micolous.metrodroid.transit.octopus.OctopusTransitData
+import au.id.micolous.metrodroid.transit.suica.SYSTEMCODE_SUICA
+import au.id.micolous.metrodroid.transit.suica.SuicaUtil
 import au.id.micolous.metrodroid.util.ImmutableByteArray
 import au.id.micolous.metrodroid.util.hexString
 
 
 object FelicaReader {
     private const val TAG = "FelicaReader"
+
+    /**
+     * Blocks to read per Read Without Encryption command on Japan IC cards. Fewer commands make
+     * reads much faster and more reliable on cards that sometimes drop a command.
+     */
+    private const val SUICA_READ_BATCH = 8
 
     /**
      * Octopus (so probably also 1st generation SZT cards) have a special knocking sequence to
@@ -178,10 +187,23 @@ object FelicaReader {
                     else -> null
                 }
 
+                if (serviceCodes == null && systemCode == SYSTEMCODE_SUICA) {
+                    // Japan IC cards: check every known service with Request Service (a few
+                    // commands), instead of Search Service Code (one command per service). Some
+                    // newer cards drop a command every few, which makes searching very slow.
+                    Log.d(TAG, "- Checking known service codes for ${systemCode.hexString}...")
+                    serviceCodes = try {
+                        fp.requestService(systemNumber, SuicaUtil.ALL_KNOWN_SERVICES)
+                    } catch (e: CardTransceiveException) {
+                        Log.d(TAG, "- requestService failed", e)
+                        null
+                    }
+                }
+
                 if (serviceCodes == null) {
                     Log.d(TAG, "- Requesting service codes for ${systemCode.hexString}...")
                     serviceCodes = fp.getServiceCodeList(systemNumber)
-                } else {
+                } else if (magic || liteMagic) {
                     // Using magic!
                     Log.d(TAG, "- Polling for system code ${systemCode.hexString}...")
                     fp.pollForSystemCode(systemCode)
@@ -209,8 +231,20 @@ object FelicaReader {
                     val blocks = mutableMapOf<Int, FelicaBlock>()
 
                     try {
-                        // TODO: Request more than 1 block
                         var addr = 0
+                        if (systemCode == SYSTEMCODE_SUICA) {
+                            // Read whole batches while they succeed, then finish one at a time.
+                            while (addr < 0x100) {
+                                val batch = IntArray(SUICA_READ_BATCH) { addr + it }
+                                val res = fp.readWithoutEncryption(systemNumber, serviceCode, batch)
+                                if (res == null || res.size != batch.size)
+                                    break
+                                res.forEach { (k, v) -> blocks[k] = FelicaBlock(v) }
+                                addr += SUICA_READ_BATCH
+                            }
+                        }
+
+                        // TODO: Request more than 1 block for other cards
                         var result = fp.readWithoutEncryption(systemNumber, serviceCode, addr)
                         while (result != null) {
                             blocks[addr] = FelicaBlock(result)

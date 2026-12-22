@@ -26,6 +26,7 @@ import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
 import android.os.Bundle
+import androidx.annotation.RequiresApi
 import androidx.preference.PreferenceManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
@@ -34,6 +35,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 
 import au.id.micolous.metrodroid.card.TagReaderFeedbackInterface
+import au.id.micolous.metrodroid.card.TagRediscovery
 import au.id.micolous.metrodroid.multi.Localizer
 import au.id.micolous.metrodroid.transit.CardInfo
 import au.id.micolous.metrodroid.util.DrawableUtils
@@ -127,10 +129,60 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
         resolveIntent(intent)
     }
 
+    private var started = false
+
+    override fun onResume() {
+        super.onResume()
+        // A tag from the intent is already being read: reader mode would drop it.
+        if (started || Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT) return
+        TagRediscovery.restartDiscovery = {
+            runOnUiThread {
+                if (!isFinishing) {
+                    NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this)
+                    enableReaderMode()
+                }
+            }
+        }
+        TagRediscovery.enabled = true
+        enableReaderMode()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT) return
+        TagRediscovery.enabled = false
+        TagRediscovery.restartDiscovery = null
+        NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this)
+    }
+
+    /**
+     * Reads the tag in reader mode, which skips Android's NDEF check. Some newer FeliCa cards (a
+     * 2026 ICOCA, IC type 0x4D) stop answering after the NDEF check. Reader mode also keeps
+     * finding the card during the read, so the read can carry on if Android drops it.
+     */
+    @RequiresApi(Build.VERSION_CODES.KITKAT)
+    private fun enableReaderMode() {
+        val extras = Bundle()
+        extras.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1000)
+        NfcAdapter.getDefaultAdapter(this)?.enableReaderMode(this, { tag ->
+            if (started)
+                TagRediscovery.offer(tag)
+            else
+                runOnUiThread { readTag(tag, tag.id) }
+        }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
+                NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
+                NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, extras)
+    }
+
     private fun resolveIntent(intent: Intent) {
+        // MainActivity starts us without a tag; it then arrives through reader mode.
+        val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG) ?: return
+        readTag(tag, intent.getByteArrayExtra(NfcAdapter.EXTRA_ID) ?: tag.id)
+    }
+
+    private fun readTag(tag: Tag, tagId: ByteArray) {
+        if (started) return
         try {
-            val tag = intent.getParcelableExtra<Tag>(NfcAdapter.EXTRA_TAG)!!
-            val tagId = intent.getByteArrayExtra(NfcAdapter.EXTRA_ID)!!
 
             val prefs = PreferenceManager.getDefaultSharedPreferences(this)
             val lastReadId = prefs.getString(Preferences.PREF_LAST_READ_ID, "")
@@ -144,6 +196,7 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
                 return
             }
 
+            started = true
             ReadingTagTask.doRead(this, tag)
         } catch (ex: Exception) {
             Utils.showErrorAndFinish(this, ex)
