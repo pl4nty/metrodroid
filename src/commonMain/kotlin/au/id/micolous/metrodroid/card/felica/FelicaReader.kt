@@ -37,6 +37,7 @@ import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_HISTORY
 import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_ID
 import au.id.micolous.metrodroid.transit.suica.SERVICE_SUICA_INOUT
 import au.id.micolous.metrodroid.transit.suica.SYSTEMCODE_SUICA
+import au.id.micolous.metrodroid.transit.suica.SuicaUtil
 import au.id.micolous.metrodroid.util.ImmutableByteArray
 import au.id.micolous.metrodroid.util.hexString
 
@@ -64,6 +65,13 @@ object FelicaReader {
     private val WELL_KNOWN_SYSTEM_CODES = intArrayOf(
             SYSTEMCODE_SUICA,
             FelicaConsts.SYSTEMCODE_COMMON)
+
+    /**
+     * Service codes to check for with Request Service when a card does not answer Search Service
+     * Code. Includes locked services, which are needed to tell Japan IC cards apart.
+     */
+    private val KNOWN_SERVICE_CODES = mapOf(
+            SYSTEMCODE_SUICA to SuicaUtil.ALL_KNOWN_SERVICES)
 
     /**
      * Service codes to try reading when a card does not answer Search Service Code.
@@ -234,6 +242,8 @@ object FelicaReader {
                 // Services that we guessed, rather than the card listing them. These are only kept
                 // if the card returns some data for them.
                 var guessedServices = false
+                // Set if the card didn't answer Search Service Code.
+                var serviceListFailed = false
 
                 if (serviceCodes == null) {
                     if (pollMagic) {
@@ -249,24 +259,44 @@ object FelicaReader {
                     serviceCodes = try {
                         fp.getServiceCodeList(systemNumber)
                     } catch (e: CardLostException) {
-                        // Only swallow this when Request System Code also failed: otherwise keep
-                        // the old behaviour of treating this as a lost tag.
-                        if (!pollMagic) throw e
+                        // Some newer cards answer Request System Code, but not Search Service
+                        // Code. Carry on with the fallbacks below; if the card really has left
+                        // the field, the next command will fail too.
                         Log.d(TAG, "- getServiceCodeList: Swallowing CardLostException", e)
+                        serviceListFailed = true
                         intArrayOf()
                     } catch (e: CardTransceiveException) {
-                        if (!pollMagic) throw e
                         Log.d(TAG, "- getServiceCodeList: Swallowing CardTransceiveException", e)
+                        serviceListFailed = true
                         intArrayOf()
                     }
 
+                    val knownServices = KNOWN_SERVICE_CODES[systemCode]
+                    if (serviceCodes.isEmpty() && knownServices != null) {
+                        Log.d(TAG, "- No service codes listed, checking known service codes " +
+                                "for ${systemCode.hexString} with Request Service")
+                        serviceCodes = try {
+                            fp.requestService(systemNumber, knownServices)
+                        } catch (e: CardLostException) {
+                            Log.d(TAG, "- requestService: Swallowing CardLostException", e)
+                            null
+                        } catch (e: CardTransceiveException) {
+                            Log.d(TAG, "- requestService: Swallowing CardTransceiveException", e)
+                            null
+                        }
+                        Log.d(TAG, "- Request Service found: " +
+                                serviceCodes?.joinToString(transform = Int::hexString))
+                    }
+
                     val wellKnownServices = WELL_KNOWN_SERVICE_CODES[systemCode]
-                    if (serviceCodes.isEmpty() && wellKnownServices != null) {
-                        Log.d(TAG, "- No service codes listed, trying well-known service " +
-                                "codes for ${systemCode.hexString}")
+                    if ((serviceCodes == null || serviceCodes.isEmpty()) &&
+                            wellKnownServices != null) {
+                        Log.d(TAG, "- Trying well-known service codes for ${systemCode.hexString}")
                         serviceCodes = wellKnownServices
                         guessedServices = true
                     }
+
+                    if (serviceCodes == null) serviceCodes = intArrayOf()
                 } else {
                     // Using magic!
                     Log.d(TAG, "- Polling for system code ${systemCode.hexString}...")
@@ -334,6 +364,13 @@ object FelicaReader {
 
                     if (partialRead)
                         break
+                }
+
+                if (serviceListFailed && services.isEmpty()) {
+                    // Nothing found any other way: treat this like losing the tag, as before.
+                    Log.w(TAG, "- Couldn't list or find any services in ${systemCode.hexString}")
+                    partialRead = true
+                    break
                 }
 
                 systems[systemCode] = FelicaSystem(services)

@@ -88,6 +88,26 @@ internal object SuicaUtil {
     private val TOICA_SERVICES = setOf(
         0x1848, 0x184b, 0x1e08, 0x1e0a, 0x1e48, 0x1e4a, 0x1e88, 0x1e8a, 0x1e8b, 0x1ecc, 0x1ecf)
 
+    /**
+     * Services seen on all Japan IC cards in System Code 3 (from complete service lists of cards
+     * in the wild, see SuicaTest).
+     */
+    private val COMMON_SERVICES = setOf(
+        0x48, 0x4a, 0x88, 0x8b, 0xc8, 0xca, 0xcc, 0xce, 0xd0, 0xd2, 0xd4, 0xd6, 0x810, 0x812,
+        0x816, 0x850, 0x852, 0x856, 0x890, 0x892, 0x896, 0x8c8, 0x8ca, 0x90a, 0x90c, 0x90f,
+        0x1008, 0x100a, 0x1048, 0x104a, 0x108c, 0x108f, 0x10c8, 0x10cb, 0x1108, 0x110a, 0x1148,
+        0x114a)
+
+    /**
+     * Every service code we know of in System Code 3, across all Japan IC cards.
+     *
+     * Used to probe cards that don't answer Search Service Code, so that the card can still be
+     * told apart with [getCardName].
+     */
+    val ALL_KNOWN_SERVICES: IntArray = (COMMON_SERVICES + HAYAKAKEN_SERVICES + ICOCA_SERVICES +
+        KITACA_SERVICES + MANACA_SERVICES + NIMOCA_SERVICES + PASMO_SERVICES + PITAPA_SERVICES +
+        SUGOCA_SERVICES + SUICA_SERVICES + TOICA_SERVICES).sorted().toIntArray()
+
     private enum class ICCardType(
         val localName: StringResource,
         val uniqueServices: Set<Int>) {

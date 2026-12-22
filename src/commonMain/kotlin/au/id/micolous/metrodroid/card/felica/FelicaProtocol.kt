@@ -39,6 +39,7 @@ package au.id.micolous.metrodroid.card.felica
 import au.id.micolous.metrodroid.card.*
 import au.id.micolous.metrodroid.card.felica.FelicaConsts.COMMAND_POLLING
 import au.id.micolous.metrodroid.card.felica.FelicaConsts.COMMAND_READ_WO_ENCRYPTION
+import au.id.micolous.metrodroid.card.felica.FelicaConsts.COMMAND_REQUEST_SERVICE
 import au.id.micolous.metrodroid.card.felica.FelicaConsts.COMMAND_REQUEST_SPECIFICATION_VERSION
 import au.id.micolous.metrodroid.card.felica.FelicaConsts.COMMAND_REQUEST_SYSTEMCODE
 import au.id.micolous.metrodroid.card.felica.FelicaConsts.COMMAND_RESET_MODE
@@ -361,6 +362,44 @@ class FelicaProtocol(val tag: FelicaTransceiver,
      * Returns 2 bytes of 0xffff when the card reaches EOF.
      * All return values are little endian.
      */
+    /**
+     * Checks which of the given service codes exist, with the Request Service command.
+     *
+     * This is much faster than [getServiceCodeList] when we already know which service codes to
+     * look for, and works on cards that don't answer Search Service Code.
+     *
+     * @param serviceCodes Service codes to check, in the same byte order as [getServiceCodeList].
+     * @return The service codes that exist on the card, or null if the card gave an invalid
+     * response.
+     * @throws CardLostException if the tag went out of the field, or didn't answer
+     */
+    fun requestService(systemNumber: Int, serviceCodes: IntArray): IntArray? {
+        val found = mutableListOf<Int>()
+
+        // The command takes up to 32 nodes at a time.
+        for (chunk in serviceCodes.toList().chunked(32)) {
+            val req = ImmutableByteArray.ofB(chunk.size) + chunk.map {
+                ImmutableByteArray.ofB(it and 0xff, it shr 8)
+            }.reduce { a, b -> a + b }
+
+            val res = sendRequest(COMMAND_REQUEST_SERVICE, systemNumber, req)
+
+            // Response code, IDm, number of nodes, key versions (2 bytes each, little endian)
+            if (res.size != 10 + chunk.size * 2 || res[9].toInt() and 0xff != chunk.size) {
+                Log.w(TAG, "Bad response to Request Service: ${res.toHexString()}")
+                return null
+            }
+
+            for ((i, code) in chunk.withIndex()) {
+                // Key version 0xffff means the node doesn't exist.
+                if (res.byteArrayToIntReversed(10 + i * 2, 2) != 0xffff)
+                    found.add(code)
+            }
+        }
+
+        return found.toIntArray()
+    }
+
     private fun searchServiceCode(systemNumber: Int, index: Int): ImmutableByteArray {
         if (index < 0 || index > 0xffff) {
             throw IllegalArgumentException("index must be in range 0-0xffff")
