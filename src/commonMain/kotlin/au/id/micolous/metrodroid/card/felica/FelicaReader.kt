@@ -51,6 +51,9 @@ object FelicaReader {
      *
      * These a bit like FeliCa Lite -- they have one system and one service.
      */
+    /** Blocks to read per Read Without Encryption command. */
+    private const val BATCH = 8
+
     private val DEEP_SYSTEM_CODES = intArrayOf(
             OctopusTransitData.SYSTEMCODE_OCTOPUS,
             OctopusTransitData.SYSTEMCODE_SZT)
@@ -327,15 +330,44 @@ object FelicaReader {
                     val blocks = mutableMapOf<Int, FelicaBlock>()
 
                     try {
-                        // TODO: Request more than 1 block
-                        var addr = 0
-                        var result = fp.readWithoutEncryption(systemNumber, serviceCode, addr)
-                        while (result != null) {
-                            blocks[addr] = FelicaBlock(result)
-                            addr++
-                            if (addr >= 0x20 && liteMagic)
-                                break
-                            result = fp.readWithoutEncryption(systemNumber, serviceCode, addr)
+                        if (liteMagic) {
+                            var addr = 0
+                            var result = fp.readWithoutEncryption(systemNumber, serviceCode, addr)
+                            while (result != null) {
+                                blocks[addr] = FelicaBlock(result)
+                                addr++
+                                if (addr >= 0x20)
+                                    break
+                                result = fp.readWithoutEncryption(systemNumber, serviceCode, addr)
+                            }
+                        } else {
+                            // Read up to BATCH blocks per command: fewer commands are much more
+                            // reliable on cards that sometimes drop a command. If a batch fails
+                            // (usually because it runs past the last block), read it one block
+                            // at a time to find the end.
+                            var addr = 0
+                            var done = false
+                            while (!done && addr < 0x100) {
+                                val batch = IntArray(BATCH) { addr + it }
+                                val res = try {
+                                    fp.readWithoutEncryption(systemNumber, serviceCode, batch)
+                                } catch (e: CardTransceiveException) {
+                                    null
+                                }
+                                if (res != null && res.size == batch.size) {
+                                    for ((k, v) in res) blocks[k] = FelicaBlock(v)
+                                } else {
+                                    for (a in batch) {
+                                        val r = fp.readWithoutEncryption(systemNumber, serviceCode, a)
+                                        if (r == null) {
+                                            done = true
+                                            break
+                                        }
+                                        blocks[a] = FelicaBlock(r)
+                                    }
+                                }
+                                addr += BATCH
+                            }
                         }
                     } catch (tl: CardLostException) {
                         partialRead = true

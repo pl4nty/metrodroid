@@ -20,4 +20,8 @@ object TagRediscovery {
     }
 
     fun await(timeoutMs: Long): Tag? = if (enabled) queue.poll(timeoutMs, TimeUnit.MILLISECONDS) else null
+
+    /** Restarts NFC discovery (set by the activity that owns reader mode). */
+    @Volatile
+    var restarter: (() -> Unit)? = null
 }

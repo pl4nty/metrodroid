@@ -135,9 +135,21 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
         super.onResume()
         // Already reading a tag from the intent: turning on reader mode now would drop it.
         if (started) return
+        au.id.micolous.metrodroid.card.TagRediscovery.enabled = true
+        au.id.micolous.metrodroid.card.TagRediscovery.restarter = {
+            runOnUiThread {
+                if (!isFinishing) {
+                    NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this)
+                    enableReaderMode()
+                }
+            }
+        }
+        enableReaderMode()
+    }
+
+    private fun enableReaderMode() {
         val extras = Bundle()
         extras.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1000)
-        au.id.micolous.metrodroid.card.TagRediscovery.enabled = true
         NfcAdapter.getDefaultAdapter(this)?.enableReaderMode(this, { tag ->
             if (started)
                 au.id.micolous.metrodroid.card.TagRediscovery.offer(tag)
@@ -151,6 +163,7 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
     override fun onPause() {
         super.onPause()
         au.id.micolous.metrodroid.card.TagRediscovery.enabled = false
+        au.id.micolous.metrodroid.card.TagRediscovery.restarter = null
         NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this)
     }
 

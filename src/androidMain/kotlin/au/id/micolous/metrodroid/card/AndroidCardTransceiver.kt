@@ -128,7 +128,8 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
         private const val MIN_TIMEOUT_MS = 500
         private const val MAX_RECOVERIES = 60
         private const val MAX_TRIES_PER_COMMAND = 8
-        private const val REDISCOVERY_MS = 3000L
+        private const val REDISCOVERY_MS = 6000L
+        private const val RESTART_AFTER_MS = 1500L
     }
 
     private var recoveries = 0
@@ -148,8 +149,19 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
                 val start = System.currentTimeMillis()
                 val oldId = tag.id
                 var newTag: Tag? = null
+                var restarts = 0
                 while (newTag == null && System.currentTimeMillis() - start < REDISCOVERY_MS) {
-                    val t = TagRediscovery.await(REDISCOVERY_MS) ?: break
+                    val t = TagRediscovery.await(RESTART_AFTER_MS)
+                    if (t == null) {
+                        // Not found again yet: restart discovery, which makes Android poll afresh.
+                        if (restarts < 2) {
+                            restarts++
+                            au.id.micolous.metrodroid.card.felica.FelicaTrace.add(
+                                "== restarting discovery")
+                            TagRediscovery.restarter?.invoke()
+                        }
+                        continue
+                    }
                     if (t.id.contentEquals(oldId)) newTag = t
                 }
                 au.id.micolous.metrodroid.card.felica.FelicaTrace.add(
