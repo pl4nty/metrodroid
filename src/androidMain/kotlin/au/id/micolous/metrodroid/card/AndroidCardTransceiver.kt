@@ -27,11 +27,16 @@ import au.id.micolous.metrodroid.util.getErrorMessage
 import au.id.micolous.metrodroid.util.toImmutable
 import java.io.Closeable
 import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 fun <T>wrapAndroidExceptions(f: () -> T): T {
     try {
         return f()
     } catch (e: TagLostException) {
+        throw CardLostException(getErrorMessage(e), e)
+    } catch (e: SecurityException) {
+        // "Tag ... is out of date": the card was found again since we connected.
         throw CardLostException(getErrorMessage(e), e)
     } catch (e: IOException) {
         throw CardTransceiveException(getErrorMessage(e), e)
@@ -39,7 +44,7 @@ fun <T>wrapAndroidExceptions(f: () -> T): T {
 }
 
 abstract class AndroidCardTransceiver<T: TagTechnology>
-    (protected val tag: Tag, private val opener: (Tag) -> T?): CardTransceiver, Closeable {
+    (protected var tag: Tag, private val opener: (Tag) -> T?): CardTransceiver, Closeable {
     final override var uid: ImmutableByteArray? = null
         private set
 
@@ -71,7 +76,8 @@ abstract class AndroidCardTransceiver<T: TagTechnology>
             if (prot?.isConnected == true) {
                 prot.close()
             }
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // IOException, or SecurityException if the tag is out of date.
         }
     }
 
@@ -94,9 +100,51 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
         this.pmm = protocol?.manufacturer?.toImmutable()
     }
 
-    override fun transceive(data: ImmutableByteArray): ImmutableByteArray = wrapAndroidExceptions {
-        protocol!!.transceive(data.dataCopy)
-    }.toImmutable()
+    override fun transceive(data: ImmutableByteArray): ImmutableByteArray {
+        var tries = 0
+        while (true) {
+            try {
+                val prot = protocol ?: throw CardLostException("Not connected")
+                return wrapAndroidExceptions { prot.transceive(data.dataCopy) }.toImmutable()
+            } catch (e: CardLostException) {
+                // Some FeliCa cards (a 2026 ICOCA) drop commands on some phones, and Android then
+                // gives up on the card. Reader mode usually finds it again within 200 ms.
+                if (++tries > MAX_TRIES) throw e
+                tag = TagRediscovery.await(tag.id) ?: throw e
+                connect()
+            }
+        }
+    }
+
+    companion object {
+        private const val MAX_TRIES = 8
+    }
+}
+
+/** Tags that reader mode finds again during a read, so [AndroidFelicaTransceiver] can carry on. */
+object TagRediscovery {
+    private val queue = LinkedBlockingQueue<Tag>()
+
+    /** Restarts reader mode, so Android looks for the card again straight away. */
+    @Volatile
+    var restart: (() -> Unit)? = null
+
+    fun offer(tag: Tag) = queue.offer(tag)
+
+    fun clear() = queue.clear()
+
+    /** Waits for the card with [id] to be found again, restarting discovery if it takes a while. */
+    fun await(id: ByteArray): Tag? {
+        repeat(4) { attempt ->
+            if (attempt > 0) restart?.invoke() ?: return null
+            val deadline = System.currentTimeMillis() + 500
+            while (true) {
+                val tag = queue.poll(deadline - System.currentTimeMillis(), TimeUnit.MILLISECONDS) ?: break
+                if (tag.id.contentEquals(id)) return tag
+            }
+        }
+        return null
+    }
 }
 
 /**

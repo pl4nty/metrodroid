@@ -92,7 +92,13 @@ class MainActivity : MetrodroidActivity() {
         super.onResume()
 
         updateObfuscationNotice(mNfcAdapter != null)
-        mNfcAdapter?.enableForegroundDispatch(this, mPendingIntent, null, mTechLists)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT)
+            mNfcAdapter?.enableReaderMode(this, {
+                startActivity(Intent(this, ReadingTagActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }, ReadingTagActivity.READER_FLAGS, null)
+        else
+            mNfcAdapter?.enableForegroundDispatch(this, mPendingIntent, null, mTechLists)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -128,7 +134,10 @@ class MainActivity : MetrodroidActivity() {
 
     override fun onPause() {
         super.onPause()
-        mNfcAdapter?.disableForegroundDispatch(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT)
+            mNfcAdapter?.disableReaderMode(this)
+        else
+            mNfcAdapter?.disableForegroundDispatch(this)
     }
 
     @Suppress("UNUSED_PARAMETER")
