@@ -126,13 +126,15 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
     companion object {
         private const val TAG = "AndroidFelicaTransceiver"
         private const val MIN_TIMEOUT_MS = 500
-        private const val MAX_RECOVERIES = 10
-        private const val REDISCOVERY_MS = 2000L
+        private const val MAX_RECOVERIES = 60
+        private const val MAX_TRIES_PER_COMMAND = 8
+        private const val REDISCOVERY_MS = 3000L
     }
 
     private var recoveries = 0
 
     override fun transceive(data: ImmutableByteArray): ImmutableByteArray {
+        var tries = 0
         while (true) {
             try {
                 val prot = protocol ?: throw CardLostException("Not connected")
@@ -140,8 +142,9 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
             } catch (e: CardLostException) {
                 // Test build: Android drops the card after one RF error. If reader mode finds the
                 // same card again, reconnect and retry this command.
-                if (recoveries >= MAX_RECOVERIES) throw e
+                if (recoveries >= MAX_RECOVERIES || tries >= MAX_TRIES_PER_COMMAND) throw e
                 recoveries++
+                tries++
                 val start = System.currentTimeMillis()
                 val oldId = tag.id
                 var newTag: Tag? = null
