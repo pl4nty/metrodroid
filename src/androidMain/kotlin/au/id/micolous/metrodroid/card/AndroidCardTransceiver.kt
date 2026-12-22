@@ -116,7 +116,7 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
     }
 
     companion object {
-        private const val MAX_TRIES = 8
+        private const val MAX_TRIES = 0 // EXPERIMENT: no retries
         private const val MAX_RECONNECTS = 60
     }
 }
