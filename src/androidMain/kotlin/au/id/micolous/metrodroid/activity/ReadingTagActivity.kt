@@ -159,6 +159,8 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
      * Reads the tag in reader mode, which skips Android's NDEF check. Some newer FeliCa cards (a
      * 2026 ICOCA, IC type 0x4D) stop answering after the NDEF check. Reader mode also keeps
      * finding the card during the read, so the read can carry on if Android drops it.
+     * Platform sounds are off here, so each rediscovery doesn't beep or vibrate; MainActivity
+     * (or the launcher intent) already played one for the first tap.
      */
     @RequiresApi(Build.VERSION_CODES.KITKAT)
     private fun enableReaderMode() {
@@ -171,7 +173,8 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
                 runOnUiThread { readTag(tag, tag.id) }
         }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
                 NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
-                NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, extras)
+                NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or
+                NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, extras)
     }
 
     private fun resolveIntent(intent: Intent) {
