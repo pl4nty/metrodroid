@@ -137,8 +137,12 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
         if (started) return
         val extras = Bundle()
         extras.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1000)
+        au.id.micolous.metrodroid.card.TagRediscovery.enabled = true
         NfcAdapter.getDefaultAdapter(this)?.enableReaderMode(this, { tag ->
-            runOnUiThread { readTag(tag, tag.id) }
+            if (started)
+                au.id.micolous.metrodroid.card.TagRediscovery.offer(tag)
+            else
+                runOnUiThread { readTag(tag, tag.id) }
         }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
                 NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V or
                 NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, extras)
@@ -146,6 +150,7 @@ class ReadingTagActivity : MetrodroidActivity(), TagReaderFeedbackInterface {
 
     override fun onPause() {
         super.onPause()
+        au.id.micolous.metrodroid.card.TagRediscovery.enabled = false
         NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this)
     }
 

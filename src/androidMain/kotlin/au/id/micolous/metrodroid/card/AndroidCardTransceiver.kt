@@ -40,7 +40,7 @@ fun <T>wrapAndroidExceptions(f: () -> T): T {
 }
 
 abstract class AndroidCardTransceiver<T: TagTechnology>
-    (protected val tag: Tag, private val opener: (Tag) -> T?): CardTransceiver, Closeable {
+    (protected var tag: Tag, private val opener: (Tag) -> T?): CardTransceiver, Closeable {
     final override var uid: ImmutableByteArray? = null
         private set
 
@@ -89,6 +89,7 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
         private set
     override var pmm: ImmutableByteArray? = null
         private set
+    private var firstConnect = true
 
     override fun postConnect() {
         this.defaultSystemCode = protocol?.systemCode?.toImmutable()?.byteArrayToInt()
@@ -99,7 +100,11 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
         // PMm). Make sure the platform's transceive timeout is not shorter than that.
         protocol?.let { prot ->
             try {
-                au.id.micolous.metrodroid.card.felica.FelicaTrace.clear()
+                if (firstConnect) {
+                    au.id.micolous.metrodroid.card.felica.FelicaTrace.clear()
+                    TagRediscovery.clear()
+                }
+                firstConnect = false
                 val before = prot.timeout
                 if (prot.timeout < MIN_TIMEOUT_MS) {
                     prot.timeout = MIN_TIMEOUT_MS
@@ -117,11 +122,42 @@ class AndroidFelicaTransceiver(tag: Tag) : FelicaTransceiver,
     companion object {
         private const val TAG = "AndroidFelicaTransceiver"
         private const val MIN_TIMEOUT_MS = 500
+        private const val MAX_RECOVERIES = 10
+        private const val REDISCOVERY_MS = 2000L
     }
 
-    override fun transceive(data: ImmutableByteArray): ImmutableByteArray = wrapAndroidExceptions {
-        protocol!!.transceive(data.dataCopy)
-    }.toImmutable()
+    private var recoveries = 0
+
+    override fun transceive(data: ImmutableByteArray): ImmutableByteArray {
+        while (true) {
+            try {
+                val prot = protocol ?: throw CardLostException("Not connected")
+                return wrapAndroidExceptions { prot.transceive(data.dataCopy) }.toImmutable()
+            } catch (e: CardLostException) {
+                // Test build: Android drops the card after one RF error. If reader mode finds the
+                // same card again, reconnect and retry this command.
+                if (recoveries >= MAX_RECOVERIES) throw e
+                recoveries++
+                val start = System.currentTimeMillis()
+                val oldId = tag.id
+                var newTag: Tag? = null
+                while (newTag == null && System.currentTimeMillis() - start < REDISCOVERY_MS) {
+                    val t = TagRediscovery.await(REDISCOVERY_MS) ?: break
+                    if (t.id.contentEquals(oldId)) newTag = t
+                }
+                au.id.micolous.metrodroid.card.felica.FelicaTrace.add(
+                    "== recovery $recoveries: rediscovered=${newTag != null} " +
+                    "after ${System.currentTimeMillis() - start} ms")
+                if (newTag == null) throw e
+                tag = newTag
+                connect()
+                if (protocol == null) {
+                    au.id.micolous.metrodroid.card.felica.FelicaTrace.add("== reconnect failed")
+                    throw e
+                }
+            }
+        }
+    }
 }
 
 /**
